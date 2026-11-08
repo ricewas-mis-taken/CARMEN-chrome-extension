@@ -26,6 +26,7 @@ export async function boot(file = 'chrome/background.js') {
   globalThis.fetch = async () => { throw new Error('network disabled'); };
   const realSI = globalThis.setInterval;
   globalThis.setInterval = (f, t) => { const h = realSI(f, t); h.unref && h.unref(); return h; };
+  globalThis.__carmenGraceMs ??= 0;   // the quiet moments after a session starts are tested in grace.check.mjs
   await import(pathToFileURL(path.join(ROOT, file)).href + '?' + Math.random());
   const send = (m) => new Promise((r) => { const ret = listeners.msg(m, {}, r); if (!ret) r(undefined); });
   return { chrome, store, alarms, listeners, send, calls };

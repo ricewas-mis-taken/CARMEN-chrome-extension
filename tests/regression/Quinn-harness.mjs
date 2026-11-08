@@ -25,6 +25,7 @@ export async function load(srcDir, opts = {}) {
   globalThis.fetch = opts.fetch || (async () => { throw new Error("offline"); });
   const realSI = globalThis.setInterval; globalThis.setInterval = () => 0;
   console.warn = () => {};
+  globalThis.__carmenGraceMs ??= 0;   // the quiet moments after a session starts are tested in grace.check.mjs
   await import(pathToFileURL(path.join(tmp, "background.js")).href + "?" + Math.random());
   globalThis.setInterval = realSI;
   const send = (msg) => new Promise((res) => { let sync = false; for (const l of listeners) { const r = l(msg, {}, res); if (r === true) return; } setTimeout(() => res(undefined), 50); });

@@ -39,6 +39,7 @@ async function boot({ statusRef, tabs, browser = "chrome", store = {} }) {
       reload: async () => {},
     },
   };
+  globalThis.__carmenGraceMs ??= 0;   // the quiet moments after a session starts are tested in grace.check.mjs
   await import(pathToFileURL(path.resolve(process.env.CLONE || process.cwd(), browser, "background.js")).href + "?" + Math.random());
   return { calls, ev, intervals, tick: async () => { for (const f of intervals) await f(); await new Promise((r) => setTimeout(r, 50)); } };
 }
