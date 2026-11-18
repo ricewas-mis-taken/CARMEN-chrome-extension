@@ -576,3 +576,14 @@ survives a relaunch" (same report, desktop side).
   notes" is not an agent's) so it is not an accident. The same rule is in chrome/ and firefox/ (feature-detected: with no
   tabGroups API nothing is exempt). Not changed: time an agent spends on a site still counts in Screen Time. No
   carmen-desktop change: the desktop only acts on listed apps and chosen browser profiles, never on tabs.
+
+2026-11-17  AI-agent tabs: an on/off option, and a group stays the agent's once seen
+  Two follow-ups to the entry above. (1) The exemption is now a desktop option, Options > Browser extension > "Let AI
+  agents (Claude in Chrome) work in their own tabs", on by default; the extension reads allowAiAgents from /status
+  (an older desktop sends nothing, which counts as on). Chose a setting over always-on because it is the one hole in
+  the lock. (2) Reading Claude's own extension showed the agent renames its group to the plain task title once a task
+  is done (the hourglass/bell/tick marker is removed), so a name match alone would start enforcing a finished agent's
+  tabs. A group seen under an agent's name is now remembered (session storage) until it is closed. Considered and not
+  done: other AI browsers (ChatGPT Atlas, Perplexity Comet) are separate browsers with no Carmen extension, so there is
+  nothing to exempt; Gemini in Chrome marks its tab with an icon, not a tab group, so it cannot be told apart from the
+  person browsing. Not guessed at. Counterpart: carmen-desktop DESIGN_DECISIONS.txt, same date.
