@@ -1124,6 +1124,9 @@ async function sweepTabsForCloakOnce() {
     return;
   }
   const tabById = new Map(tabs.map((t) => [t.id, t]));
+  // The agents' own tabs (see isAgentTab) are never covered; one covered before it joined its group is lifted.
+  const agentTabIds = new Set();
+  await Promise.all(tabs.map(async (t) => { if (await isAgentTab(t)) agentTabIds.add(t.id); }));
 
   // A cloaked tab whose domain has since become whitelisted (this same tab
   // navigated there, or the whitelist itself changed mid-session) goes back
@@ -1133,7 +1136,7 @@ async function sweepTabsForCloakOnce() {
   // exactly that second case, where nothing about the tab itself changed.
   for (const tabId of Array.from(cloakedTabIds)) {
     const tab = tabById.get(tabId);
-    if (tab && tab.url && isWhitelisted(tab.url, session.domainWhitelist)) {
+    if (tab && tab.url && (isWhitelisted(tab.url, session.domainWhitelist) || agentTabIds.has(tabId))) {
       await uncloakTab(tabId);
     }
   }
@@ -1162,6 +1165,7 @@ async function sweepTabsForCloakOnce() {
       !tab.active &&
       tab.url &&
       /^https?:\/\//i.test(tab.url) &&
+      !agentTabIds.has(tab.id) &&
       !isWhitelisted(tab.url, session.domainWhitelist)
   );
   await Promise.all(targets.map((tab) => withTimeout(cloakOrWakeTab(tab), CLOAK_TASK_TIMEOUT_MS)));
@@ -1236,6 +1240,44 @@ async function sweepTabsForCloak() {
   }
 }
 
+// Claude in Chrome (and the other AI agents that drive a browser) open and work in their own tabs, in a tab
+// group they make and name: "Claude (MCP)" for a connected agent, "Claude" for the side panel's, which is then
+// renamed after its task and given a state marker (an hourglass, a bell or a tick) in front. Those tabs are
+// the agent working, not the person browsing, so they are never a violation, never covered and never moved
+// off. Only a group whose name is exactly one of these (or carries a state marker) counts; any other group, and
+// every tab outside a group, is judged as before. The name is all this can go on, so someone could name a group
+// the same to get a site past the lock: that is the price of letting agents work, and why only these names count.
+const AGENT_GROUP_MARKER = /^(?:\u231B|\u{1F514}|\u2705)\uFE0F?\s*/u;
+const AGENT_GROUP_NAME = /^claude(?: \(mcp\))?$/i;
+const AGENT_GROUP_CACHE_MS = 2000;
+const agentGroupCache = new Map();
+
+function isAgentGroupTitle(title) {
+  const text = String(title || "").trim();
+  if (AGENT_GROUP_MARKER.test(text)) return true;
+  return AGENT_GROUP_NAME.test(text);
+}
+
+async function isAgentTab(tab) {
+  if (!chrome.tabGroups || !tab || typeof tab.groupId !== "number" || tab.groupId < 0) return false;
+  const known = agentGroupCache.get(tab.groupId);
+  if (known && Date.now() - known.at < AGENT_GROUP_CACHE_MS) return known.agent;
+  let agent = false;
+  try {
+    agent = isAgentGroupTitle((await chrome.tabGroups.get(tab.groupId)).title);
+  } catch (err) {}
+  agentGroupCache.set(tab.groupId, { at: Date.now(), agent });
+  return agent;
+}
+
+async function isAgentTabId(tabId) {
+  try {
+    return await isAgentTab(await chrome.tabs.get(tabId));
+  } catch (err) {
+    return false;
+  }
+}
+
 async function handleTabUrl(tabId, url) {
   if (!url || !/^https?:\/\//i.test(url)) return;
   if (lastHandledUrlByTab.get(tabId) === url) return;
@@ -1250,6 +1292,26 @@ async function handleTabUrl(tabId, url) {
 
   const session = await getSession();
   if (!session.isActive || session.isPaused || session.isBreak) return;
+
+  // An agent's own tab: left alone, and any cover or open violation it had from before it joined the group is lifted.
+  if (await isAgentTabId(tabId)) {
+    overlayDomainByTab.delete(tabId);
+    uncloakTab(tabId);
+    await openViolationsHydrated;
+    if (openViolationTabs.delete(tabId)) {
+      persistOpenViolationTabs();
+      if (session.source !== "browser-only") {
+        try {
+          await apiFetch("/violation/resolved", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ type: "domain" }),
+          });
+        } catch (err) {}
+      }
+    }
+    return;
+  }
 
   const whitelisted = isWhitelisted(url, session.domainWhitelist);
 
