@@ -18,11 +18,11 @@ const GROUPS = {
 const AGENT_GROUPS = [10, 11, 12, 13];
 const OTHER_GROUPS = [14, 15, 16];
 
-async function run(dir, lockMode, groupId) {
+async function run(dir, lockMode, groupId, { allow = true, rename = null } = {}) {
   const fetchImpl = async (url) => {
     const p = String(url).replace("http://127.0.0.1:5847", "");
     const body = p.startsWith("/status")
-      ? { isActive: true, isPaused: false, isBreak: false, secondsRemaining: 1800, startTime: new Date().toISOString(), lockMode, domainWhitelist: ["work.com"], violationLog: [] }
+      ? { isActive: true, isPaused: false, isBreak: false, secondsRemaining: 1800, startTime: new Date().toISOString(), lockMode, allowAiAgents: allow, domainWhitelist: ["work.com"], violationLog: [] }
       : p.startsWith("/api/focus/rules") ? { version: 1, updatedAt: "t", domainWhitelist: ["work.com"] } : {};
     return { ok: true, status: 200, json: async () => body };
   };
@@ -46,6 +46,16 @@ async function run(dir, lockMode, groupId) {
     if (String(url).includes("/violation") && !String(url).includes("resolved")) seen.violations++;
     return realFetch(url, opts);
   };
+  if (rename) {
+    // the agent's group is seen under its own name first, then renamed to the plain task title once the task is done
+    await fire("tabs.onActivated", { tabId: 1, windowId: 1 });
+    await runTimers();
+    GROUPS[groupId] = { id: groupId, title: rename };
+    seen.cloak.length = seen.overlay.length = seen.switched.length = 0;
+    seen.violations = 0;
+    tabs[0].url = "https://shop.example/checkout";
+    await new Promise((r) => setTimeout(r, 2200));           // past the short title cache, so the new name is really looked at
+  }
   await fire("tabs.onActivated", { tabId: 1, windowId: 1 });
   for (let i = 0; i < 3; i++) { await runTimers(); await new Promise((r) => setTimeout(r, 120)); }
   return seen;
@@ -69,6 +79,18 @@ for (const dir of ["chrome", "firefox"]) {
       const disturbed = lockMode === "hard" ? seen.switched.length > 0 || seen.cloak.includes(1) || seen.cloak.includes(4) : seen.overlay.includes(1);
       if (!disturbed) fail(where, "a tab that is not an agent's was let through");
     }
+  }
+}
+
+for (const dir of ["chrome", "firefox"]) {
+  for (const lockMode of ["hard", "soft"]) {
+    const off = await run(dir, lockMode, 10, { allow: false });
+    const where = `${dir} ${lockMode} lock, option off`;
+    const disturbed = lockMode === "hard" ? off.switched.length > 0 || off.cloak.includes(1) : off.overlay.includes(1);
+    if (!disturbed) fail(where, "agent tab let through although the option is off");
+    const done = await run(dir, lockMode, 10, { rename: "Book flights to Rome" });
+    const w2 = `${dir} ${lockMode} lock, group renamed to a plain title`;
+    if (done.cloak.includes(1) || done.overlay.length || done.switched.length || done.violations) fail(w2, "a finished agent group was enforced");
   }
 }
 
