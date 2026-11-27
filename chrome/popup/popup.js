@@ -3,6 +3,7 @@ import { saveWhitelist } from "../core/rules-client.js";
 import { getApiToken, setApiToken } from "../core/api-token.js";
 import { applyDesktopTheme } from "../core/theme-sync.js";
 import { openPausePanel } from "../core/pause-panel.js";
+import { guideAttribution } from "../core/guide-rules.js";
 
 applyDesktopTheme();
 
@@ -33,6 +34,7 @@ const progressRulerEl = document.getElementById("progress-ruler");
 const lockModeBadgeEl = document.getElementById("lock-mode-badge");
 const pausedBadgeEl = document.getElementById("paused-badge");
 const breakBadgeEl = document.getElementById("break-badge");
+const guideBadgeEl = document.getElementById("guide-badge");
 const pomodoroInfoEl = document.getElementById("pomodoro-info");
 const pomodoroChipRowEl = document.getElementById("pomodoro-chip-row");
 const pomodoroChipTimeEl = document.getElementById("pomodoro-chip-time");
@@ -696,6 +698,10 @@ function renderActiveSession(session) {
   pauseBtn.textContent = showPaused ? "Resume Timer" : "Pause Timer";
 
   breakBadgeEl.classList.toggle("hidden", !session.isBreak);
+  // "Set by <name>" for a session a linked guide set (desktop GET /status `guide`); hidden for your own sessions.
+  const guideNote = guideAttribution(session);
+  guideBadgeEl.textContent = guideNote;
+  guideBadgeEl.classList.toggle("hidden", !guideNote);
 
   const pomodoro = session.pomodoro;
   pomodoroInfoEl.classList.toggle("hidden", !pomodoro);

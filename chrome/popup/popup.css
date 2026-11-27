@@ -881,3 +881,6 @@ textarea#whitelist {
 .pause-panel-status { font-size: 12px; color: var(--rose); min-height: 0; }
 .pause-panel-status:empty { display: none; }
 .pause-panel-cancel { justify-self: center; }
+
+/* "Set by <name>": a session a linked guide set (see core/guide-rules.js). */
+.guide-badge { background: transparent; border: 1px solid currentColor; }

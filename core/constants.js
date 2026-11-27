@@ -21,3 +21,10 @@ export const RULES_CACHE_KEY = "savedDomainWhitelist";
 // indicator (see core/rules-client.js, chrome/background.js,
 // firefox/background.js).
 export const CONNECTION_STATUS_KEY = "focusRulesConnectionStatus";
+
+// The desktop's read-only view of what linked guides (a parent, an instructor) have set for this student
+// (carmen-desktop FAMILY.md, GET /family/rules). Polled next to the whitelist; see core/guide-rules.js.
+export const FAMILY_RULES_PATH = "/family/rules";
+
+// storage.local key holding the last good answer from FAMILY_RULES_PATH (a cache, never an authority on its own).
+export const GUIDE_RULES_KEY = "guideRulesCache";

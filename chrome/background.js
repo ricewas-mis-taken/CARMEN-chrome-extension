@@ -2,6 +2,7 @@ import { startPolling } from "./core/rules-client.js";
 import { getConnectionStatus } from "./core/rules-cache.js";
 import { POLL_INTERVAL_MS } from "./core/constants.js";
 import { getApiToken } from "./core/api-token.js";
+import { offRules, getGuideRules, pollGuideRules, guideDenyList, guideAttribution, isAllowedWithGuide } from "./core/guide-rules.js";
 
 const API_BASE = "http://127.0.0.1:5847";
 const API_TIMEOUT_MS = 5000;
@@ -36,6 +37,7 @@ function defaultSession() {
     isFirstAttempt: false,
     reviewSubjectName: null,
     reviewInProgress: null,
+    guide: null,
     parkedSessions: [],
   };
 }
@@ -227,6 +229,7 @@ async function getSession() {
       isFirstAttempt: false,
       reviewSubjectName: null,
       reviewInProgress: null,
+      guide: null,
       parkedSessions: [],
       desktopReachable: false,
     };
@@ -283,6 +286,9 @@ async function getSession() {
       // Paused sessions waiting behind this one (desktop only; the
       // popup lists them, nothing here enforces them).
       parkedSessions: Array.isArray(data.parkedSessions) ? data.parkedSessions : [],
+      // Who set the running session (a linked parent/instructor), from the desktop's GET /status `guide`; null for
+      // your own sessions and for an older desktop that does not send it.
+      guide: data.guide && typeof data.guide === "object" ? data.guide : null,
       desktopReachable: true,
     };
     lastDesktopSession = isActive ? { session, at: Date.now() } : null;
@@ -361,6 +367,17 @@ function canonicalEntryHost(host) {
   } catch (err) {
     return host;
   }
+}
+
+// Guide rules (core/guide-rules.js): the desktop's GET /family/rules, cached in memory and in storage. With the family
+// features off this is the empty "off" shape and isAllowedForSession is exactly isWhitelisted.
+let guideRulesMem = offRules();
+const guideRulesHydrated = getGuideRules(chrome.storage.local).then((rules) => {
+  guideRulesMem = rules;
+});
+// Deny first (a guide's deny entry matches like a whitelist entry: subdomains, equivalents, paths), then the session's list.
+function isAllowedForSession(url, session) {
+  return isAllowedWithGuide(url, session.domainWhitelist, guideDenyList(guideRulesMem), isWhitelisted);
 }
 
 function isWhitelisted(url, whitelist) {
@@ -1126,7 +1143,7 @@ async function sweepTabsForCloakOnce() {
   // exactly that second case, where nothing about the tab itself changed.
   for (const tabId of Array.from(cloakedTabIds)) {
     const tab = tabById.get(tabId);
-    if (tab && tab.url && isWhitelisted(tab.url, session.domainWhitelist)) {
+    if (tab && tab.url && isAllowedForSession(tab.url, session)) {
       await uncloakTab(tabId);
     }
   }
@@ -1155,7 +1172,7 @@ async function sweepTabsForCloakOnce() {
       !tab.active &&
       tab.url &&
       /^https?:\/\//i.test(tab.url) &&
-      !isWhitelisted(tab.url, session.domainWhitelist)
+      !isAllowedForSession(tab.url, session)
   );
   await Promise.all(targets.map((tab) => withTimeout(cloakOrWakeTab(tab), CLOAK_TASK_TIMEOUT_MS)));
 }
@@ -1219,10 +1236,11 @@ async function handleTabUrl(tabId, url) {
   // sweepTabsForCloak() tick. See that function for the full policy.
   sweepTabsForCloak();
 
+  await guideRulesHydrated;
   const session = await getSession();
   if (!session.isActive || session.isPaused || session.isBreak) return;
 
-  const whitelisted = isWhitelisted(url, session.domainWhitelist);
+  const whitelisted = isAllowedForSession(url, session);
 
   if (whitelisted) {
     lastAcceptableUrl = url;
@@ -1347,7 +1365,7 @@ async function handleTabUrl(tabId, url) {
         t.id !== tabId &&
         t.url &&
         /^https?:\/\//i.test(t.url) &&
-        isWhitelisted(t.url, session.domainWhitelist) &&
+        isAllowedForSession(t.url, session) &&
         !(t.groupId !== undefined && t.groupId !== NO_GROUP && collapsedGroupIds.has(t.groupId));
 
       // Lower-priority than a real whitelisted tab, but checked before
@@ -1521,7 +1539,7 @@ async function handleTabUrl(tabId, url) {
       : `${formatTimeRemaining(session.endTime)} left in this session`;
     await chrome.tabs.sendMessage(tabId, {
       type: "showOverlay",
-      overlayMessage,
+      overlayMessage: guideAttribution(session) ? `${overlayMessage} · ${guideAttribution(session)}` : overlayMessage,
     });
   } catch (err) {}
 }
@@ -1782,6 +1800,16 @@ async function updateSyncBadge() {
 // that already exists just replaces it rather than stacking duplicates.
 chrome.alarms.create(SCREEN_TIME_ALARM_NAME, { periodInMinutes: 1 });
 
+// Guide rules from the desktop, polled on the same cadence. Never fail open: an unreachable desktop / 503 keeps the
+// cached copy (core/guide-rules.js).
+async function pollGuideRulesNow() {
+  const result = await pollGuideRules({ storageApi: chrome.storage.local, fetchImpl: fetch });
+  guideRulesMem = result.rules;
+  if (result.changed) recheckAllActiveTabs();
+}
+pollGuideRulesNow();
+setInterval(pollGuideRulesNow, POLL_INTERVAL_MS);
+
 startPolling({
   storageApi: chrome.storage.local,
   fetchImpl: fetch,
@@ -1887,7 +1915,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         const url = sender?.tab?.url;
         const enforcing =
           session.isActive && !session.isPaused && !session.isBreak && session.lockMode === "hard";
-        sendResponse({ wanted: !(!enforcing || (url && isWhitelisted(url, session.domainWhitelist))) });
+        sendResponse({ wanted: !(!enforcing || (url && isAllowedForSession(url, session))) });
       } catch (err) {
         sendResponse({ wanted: true });
       }
