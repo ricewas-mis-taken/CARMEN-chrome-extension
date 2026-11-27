@@ -526,3 +526,27 @@ the same day's live-connection entry there changes nothing for the extension).
   The extension only sends reason "later"; the question is the desktop's popup, since the desktop owns the log.
   Not done here: auto-ending an abandoned pause, idle time not counting, a per-pause cap (all weighed, not built).
   Cross-reference: carmen-desktop DESIGN_DECISIONS.txt [2026-11-06] "Not sure yet".
+
+2026-11-26  Guide rules from the desktop's GET /family/rules (linked parents / instructors)
+  The desktop (family features, branch family-guide-rules) holds the site rules a linked guide set and serves them
+  read-only at GET /family/rules; until now the extension ignored them, so a guide's deny entry only worked through the
+  desktop session's allow list and not for a denied subdomain of an allowed site. Forks and what was chosen:
+  - Consume the desktop's route, not the family backend directly: the extension never signs in, never holds a family
+    token and never talks to Supabase or the dev backend. One more poll (core/guide-rules.js, same 7 s cadence).
+  - Deny first, using the SAME matcher as the whitelist (isWhitelisted: subdomains, equivalents, paths), then the
+    session's own list. Rejected: a second matcher for guide entries (two notions of "matches" drift apart).
+  - Guide `allow` is NOT unioned in here: the desktop already folds it into the running session's domainWhitelist on
+    GET /status, and widening the student's own sessions from a second place would be the riskier mistake.
+  - Never fail open: a 503 ("unreachable, keep what you have"), a 404 (older desktop), a network error, a non-JSON or
+    wrong-shaped reply all keep the cached rules. Only a well-formed `enabled:false` clears them. Cached rules live in
+    storage.local (guideRulesCache) and are read before the first tab is judged after a service-worker start.
+  - Off means identical: with the family features off the cache is the empty "off" shape and isAllowedForSession is
+    exactly isWhitelisted (a regression test proves one plain overlay and no "Set by").
+  - "Set by <name>": GET /status `guide` is carried on the session (null by default, in all three session literals) and
+    shown as a popup badge and appended to the overlay line. A class window's deny list (soft, deny-only) joins the deny
+    list until it ends.
+  - Mirrored into firefox/ (core/ files byte-identical, background/popup differ only by browser.* swaps).
+  Not done: showing WHO set a particular deny entry on the overlay (denyOwner exists, unused), study-block allow lists
+  (the desktop starts those as ordinary sessions), and a settings screen for any of this.
+  Cross-reference: carmen-desktop DESIGN_DECISIONS.txt [2026-11-24] "Linked guides" (the contract) and [2026-11-26]
+  "Real Supabase transport for the family features" (same feature, backend side); FAMILY.md there describes /family/rules.

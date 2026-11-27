@@ -41,6 +41,13 @@ The design tokens (`shared-assets/theme.css`) and icon are copied the same way: 
 
 The desktop app's local Flask API (`http://127.0.0.1:5847`) is the source of truth for the saved whitelist. Every browser instance polls `GET /api/focus/rules` every 7s and pushes edits via `POST /api/focus/rules`; conflicting pushes merge (union) rather than clobber. See `carmen-desktop/config.py`'s `set_focus_rules()` for the merge logic.
 
+## Guide rules (linked parent / instructor)
+
+If the desktop app has the family features on, the extension also polls its read-only `GET /family/rules` (see `core/guide-rules.js`
+and carmen-desktop's `FAMILY.md`). A guide's deny list is applied first, with the same matching as the whitelist; a session a guide
+set shows "Set by <name>" in the popup and on the off-task overlay. An unreachable desktop or a 503 keeps the last rules (never
+fails open); with the features off nothing changes. Tests: `tests/regression/guide-rules-*.check.mjs`.
+
 ## Notes
 
 - Hard lock only ever changes tab *focus* — never rewrites URLs or opens new whitelisted tabs unless nothing else is available (falls back to the homepage, not a whitelist entry, to avoid redirect loops).
