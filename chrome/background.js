@@ -352,6 +352,17 @@ async function forceCloseTab(tabId) {
   }
 }
 
+// Guide rules (core/guide-rules.js): the desktop's GET /family/rules, cached in memory and in storage. With the family
+// features off this is the empty "off" shape and isAllowedForSession is exactly isWhitelisted.
+let guideRulesMem = offRules();
+const guideRulesHydrated = getGuideRules(chrome.storage.local).then((rules) => {
+  guideRulesMem = rules;
+});
+// Deny first (a guide's deny entry matches like a whitelist entry: subdomains, equivalents, paths), then the session's list.
+function isAllowedForSession(url, session) {
+  return isAllowedWithGuide(url, session.domainWhitelist, guideDenyList(guideRulesMem), isWhitelisted);
+}
+
 const DOMAIN_EQUIVALENTS = [["gmail.com", "mail.google.com"]];
 
 function equivalentHostnames(domain) {
@@ -367,17 +378,6 @@ function canonicalEntryHost(host) {
   } catch (err) {
     return host;
   }
-}
-
-// Guide rules (core/guide-rules.js): the desktop's GET /family/rules, cached in memory and in storage. With the family
-// features off this is the empty "off" shape and isAllowedForSession is exactly isWhitelisted.
-let guideRulesMem = offRules();
-const guideRulesHydrated = getGuideRules(chrome.storage.local).then((rules) => {
-  guideRulesMem = rules;
-});
-// Deny first (a guide's deny entry matches like a whitelist entry: subdomains, equivalents, paths), then the session's list.
-function isAllowedForSession(url, session) {
-  return isAllowedWithGuide(url, session.domainWhitelist, guideDenyList(guideRulesMem), isWhitelisted);
 }
 
 function isWhitelisted(url, whitelist) {
