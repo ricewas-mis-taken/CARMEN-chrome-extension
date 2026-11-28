@@ -538,5 +538,4 @@ the sweep only logged a warning.
 Rejected alternative: retrying injection on every sweep. Not used -- a dead
 page never answers, so it would stay uncloaked forever. The 30s gap stops a
 reload loop on a site that truly can't load (offline).
-Cross-ref: carmen-desktop DESIGN_DECISIONS.txt [2026-11-28] (no desktop
-change; noted there so both logs agree).
+Extension-only: the desktop app has no tab strip to cloak.
