@@ -475,7 +475,10 @@ function formatDurationSeconds(totalSeconds) {
   return `${remainingSeconds}s`;
 }
 
-async function notifySessionComplete() {
+// show=false: the desktop app already showed its own Windows notification for this end (it does for every
+// session that runs out on its own -- see window_tracker.run_polling_loop), so only the save-domains offer
+// is wanted here. Showing both was two "session complete" notifications for one end.
+async function notifySessionComplete({ show = true } = {}) {
   try {
     const history = await apiFetch("/history", { method: "GET" });
     const lastEntry = history[history.length - 1];
@@ -501,13 +504,15 @@ async function notifySessionComplete() {
           )} off-task.`
         : "No tab violations — nice work.";
 
-    browser.notifications.create({
-      type: "basic",
-      iconUrl: browser.runtime.getURL("icon128.png"),
-      title: "Focus session complete — you're free to go!",
-      message,
-      silent: false,
-    });
+    if (show) {
+      browser.notifications.create({
+        type: "basic",
+        iconUrl: browser.runtime.getURL("icon128.png"),
+        title: "Focus session complete — you're free to go!",
+        message,
+        silent: false,
+      });
+    }
 
     await maybeOfferToSaveDomains(lastEntry);
   } catch (err) {
@@ -1787,7 +1792,8 @@ browser.alarms.onAlarm.addListener(async (alarm) => {
         err
       );
     }
-    await notifySessionComplete();
+    // The timer ran out: the desktop app announces that itself.
+    await notifySessionComplete({ show: false });
   }
 });
 
