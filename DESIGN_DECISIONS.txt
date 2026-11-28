@@ -526,3 +526,17 @@ the same day's live-connection entry there changes nothing for the extension).
   The extension only sends reason "later"; the question is the desktop's popup, since the desktop owns the log.
   Not done here: auto-ending an abandoned pause, idle time not counting, a per-pause cap (all weighed, not built).
   Cross-reference: carmen-desktop DESIGN_DECISIONS.txt [2026-11-06] "Not sure yet".
+
+[2026-11-28] One "session complete" notification, not two
+Decision: when a desktop-backed session's timer runs out (the end alarm),
+the extension no longer shows its own "Focus session complete" notification;
+it still offers to save the domains visited. Ending from the popup, and
+browser-only sessions, still notify from here.
+Why: the desktop app already shows a Windows toast for every session that
+runs out on its own (window_tracker.run_polling_loop -> on_session_end), so
+users got two notifications for one end.
+Note: the unmerged pomodoro-review-notifications branch adds pomodoro
+break/focus and session-end notifications the desktop also toasts; it would
+reintroduce duplicates and needs the same rule before merging.
+Cross-ref: carmen-desktop DESIGN_DECISIONS.txt [2026-11-28] "First attempt
+survives a relaunch" (same report, desktop side).
