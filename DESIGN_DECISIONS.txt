@@ -539,3 +539,16 @@ Rejected alternative: retrying injection on every sweep. Not used -- a dead
 page never answers, so it would stay uncloaked forever. The 30s gap stops a
 reload loop on a site that truly can't load (offline).
 Extension-only: the desktop app has no tab strip to cloak.
+[2026-11-28] One "session complete" notification, not two
+Decision: when a desktop-backed session's timer runs out (the end alarm),
+the extension no longer shows its own "Focus session complete" notification;
+it still offers to save the domains visited. Ending from the popup, and
+browser-only sessions, still notify from here.
+Why: the desktop app already shows a Windows toast for every session that
+runs out on its own (window_tracker.run_polling_loop -> on_session_end), so
+users got two notifications for one end.
+Note: the unmerged pomodoro-review-notifications branch adds pomodoro
+break/focus and session-end notifications the desktop also toasts; it would
+reintroduce duplicates and needs the same rule before merging.
+Cross-ref: carmen-desktop DESIGN_DECISIONS.txt [2026-11-28] "First attempt
+survives a relaunch" (same report, desktop side).
