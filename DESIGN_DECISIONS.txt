@@ -526,3 +526,16 @@ the same day's live-connection entry there changes nothing for the extension).
   The extension only sends reason "later"; the question is the desktop's popup, since the desktop owns the log.
   Not done here: auto-ending an abandoned pause, idle time not counting, a per-pause cap (all weighed, not built).
   Cross-reference: carmen-desktop DESIGN_DECISIONS.txt [2026-11-06] "Not sure yet".
+
+[2026-11-28] Dead tabs that can't be cloaked are reloaded
+Decision: in hard lock, a tab the cloak sweep can't cloak within 1.5s
+(frozen by the browser, crashed, or stuck on an error page after a failed
+load) is reloaded, at most once per 30s per tab; tab.frozen joins
+discarded/unloaded as an immediate reload.
+Why: those tabs kept their real title (often just "www.instagram.com") in
+the tab strip because injection threw or the message never answered, and
+the sweep only logged a warning.
+Rejected alternative: retrying injection on every sweep. Not used -- a dead
+page never answers, so it would stay uncloaked forever. The 30s gap stops a
+reload loop on a site that truly can't load (offline).
+Extension-only: the desktop app has no tab strip to cloak.

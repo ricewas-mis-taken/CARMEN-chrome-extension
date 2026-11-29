@@ -999,8 +999,10 @@ async function cloakOffendingTab(tabId, { waitForPaint = false } = {}) {
     }
     cloakedTabIds.add(tabId);
     persistCloakedTabs();
+    return true;
   } catch (err) {
     console.warn("CARMEN: could not cloak the offending tab.", err);
+    return false;
   }
 }
 
@@ -1203,16 +1205,38 @@ function withTimeout(promise, ms) {
 // would keep its real title/favicon until the user clicked it. Reloading it
 // brings the page back; the tab's own load events (see the tabs.onUpdated
 // listener) trigger a sweep that cloaks it the moment it's loaded.
+// A "dead" tab -- frozen by the browser, crashed, or stuck on an error page
+// after a failed load -- can't run content/cloak.js either: injection throws or
+// the message never answers, and it kept its real title (often just the bare
+// hostname) in the tab strip. Any tab that can't be cloaked in time is
+// reloaded instead, at most once per DEAD_TAB_RELOAD_GAP_MS so a tab whose
+// site truly can't load (offline) isn't reloaded in a loop.
+const DEAD_TAB_CLOAK_WAIT_MS = 1500;
+const DEAD_TAB_RELOAD_GAP_MS = 30000;
+const deadTabReloadedAt = new Map();
+
+async function wakeTab(tab, why) {
+  const last = deadTabReloadedAt.get(tab.id) || 0;
+  if (Date.now() - last < DEAD_TAB_RELOAD_GAP_MS) return;
+  deadTabReloadedAt.set(tab.id, Date.now());
+  try {
+    await browser.tabs.reload(tab.id);
+  } catch (err) {
+    console.warn(`CARMEN: could not reload a ${why} tab to cloak it.`, err);
+  }
+}
+
 async function cloakOrWakeTab(tab) {
-  if (tab.discarded || tab.status === "unloaded") {
-    try {
-      await browser.tabs.reload(tab.id);
-    } catch (err) {
-      console.warn("CARMEN: could not reload a discarded tab to cloak it.", err);
-    }
+  if (tab.discarded || tab.status === "unloaded" || tab.frozen) {
+    await wakeTab(tab, "discarded");
     return;
   }
-  await cloakOffendingTab(tab.id);
+  const TIMED_OUT = Symbol("timedOut");
+  const result = await Promise.race([
+    cloakOffendingTab(tab.id),
+    new Promise((resolve) => setTimeout(() => resolve(TIMED_OUT), DEAD_TAB_CLOAK_WAIT_MS)),
+  ]);
+  if (result !== true) await wakeTab(tab, "dead");
 }
 
 // Coalesces overlapping sweeps (tab events can fire in bursts) into at most
