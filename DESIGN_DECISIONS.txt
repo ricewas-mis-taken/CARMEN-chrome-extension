@@ -550,3 +550,28 @@ the same day's live-connection entry there changes nothing for the extension).
   (the desktop starts those as ordinary sessions), and a settings screen for any of this.
   Cross-reference: carmen-desktop DESIGN_DECISIONS.txt [2026-11-24] "Linked guides" (the contract) and [2026-11-26]
   "Real Supabase transport for the family features" (same feature, backend side); FAMILY.md there describes /family/rules.
+[2026-11-28] Dead tabs that can't be cloaked are reloaded
+Decision: in hard lock, a tab the cloak sweep can't cloak within 1.5s
+(frozen by the browser, crashed, or stuck on an error page after a failed
+load) is reloaded, at most once per 30s per tab; tab.frozen joins
+discarded/unloaded as an immediate reload.
+Why: those tabs kept their real title (often just "www.instagram.com") in
+the tab strip because injection threw or the message never answered, and
+the sweep only logged a warning.
+Rejected alternative: retrying injection on every sweep. Not used -- a dead
+page never answers, so it would stay uncloaked forever. The 30s gap stops a
+reload loop on a site that truly can't load (offline).
+Extension-only: the desktop app has no tab strip to cloak.
+[2026-11-28] One "session complete" notification, not two
+Decision: when a desktop-backed session's timer runs out (the end alarm),
+the extension no longer shows its own "Focus session complete" notification;
+it still offers to save the domains visited. Ending from the popup, and
+browser-only sessions, still notify from here.
+Why: the desktop app already shows a Windows toast for every session that
+runs out on its own (window_tracker.run_polling_loop -> on_session_end), so
+users got two notifications for one end.
+Note: the unmerged pomodoro-review-notifications branch adds pomodoro
+break/focus and session-end notifications the desktop also toasts; it would
+reintroduce duplicates and needs the same rule before merging.
+Cross-ref: carmen-desktop DESIGN_DECISIONS.txt [2026-11-28] "First attempt
+survives a relaunch" (same report, desktop side).
