@@ -1090,6 +1090,16 @@ async function reconcileAlarmWithSession(session) {
 // break) session -- see the transition check in sweepTabsForCloakOnce().
 let wasEnforcing = false;
 
+// A few seconds after a session starts or resumes, tabs that were already open on blocked sites are dealt with
+// quietly: a hard lock still moves you off them, but nothing is counted as a violation and no overlay shows.
+// Once the moments pass, the tabs are checked again and judged normally.
+const ENFORCEMENT_GRACE_MS = typeof globalThis.__carmenGraceMs === "number" ? globalThis.__carmenGraceMs : 3000;
+let enforcementGraceUntil = 0;
+function beginEnforcementGrace() {
+  enforcementGraceUntil = Date.now() + ENFORCEMENT_GRACE_MS;
+  if (ENFORCEMENT_GRACE_MS > 0) setTimeout(() => { recheckAllActiveTabs(); }, ENFORCEMENT_GRACE_MS + 150);
+}
+
 async function sweepTabsForCloakOnce() {
   // The extension-side equivalent of carmen-desktop's own
   // sweep_minimize_blocked_windows() -- handleTabUrl's own redirect logic
@@ -1113,7 +1123,10 @@ async function sweepTabsForCloakOnce() {
   const enforcing = session.isActive && !session.isPaused && !session.isBreak;
   const justStartedEnforcing = enforcing && !wasEnforcing;
   wasEnforcing = enforcing;
-  if (justStartedEnforcing) await recheckAllActiveTabs();
+  if (justStartedEnforcing) {
+    beginEnforcementGrace();
+    await recheckAllActiveTabs();
+  }
 
   if (!session.isActive || session.isPaused || session.isBreak || session.lockMode !== "hard") {
     await cloakedTabsHydrated;
@@ -1436,7 +1449,8 @@ async function handleTabUrl(tabId, url) {
   // Under a hard lock it is redirected below anyway, so the user did nothing wrong: no violation.
   const landedByClosing = (tabLandedByCloseUntil.get(tabId) || 0) > Date.now();
   tabLandedByCloseUntil.delete(tabId);
-  const forgiven = landedByClosing && session.lockMode === "hard";
+  const inGrace = Date.now() < enforcementGraceUntil;
+  const forgiven = inGrace || (landedByClosing && session.lockMode === "hard");
 
   await openViolationsHydrated;
   if (!forgiven && !openViolationTabs.has(tabId)) {
@@ -1634,6 +1648,7 @@ async function handleTabUrl(tabId, url) {
     return;
   }
 
+  if (inGrace) return;                 // no warning overlay while the session is only just beginning
   const hostname = getHostname(url);
   if (overlayDomainByTab.get(tabId) === hostname) return;
   overlayDomainByTab.set(tabId, hostname);
@@ -2032,6 +2047,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
   if (message?.type === "startSession") {
+    beginEnforcementGrace();
     (async () => {
       // message.payload is missing/malformed (e.g. sendMessage({type:
       // "startSession"}) with no payload key at all) -- destructuring it
@@ -2228,6 +2244,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message?.type === "resumeSession") {
+    beginEnforcementGrace();
     (async () => {
       // Locked for the same reason pauseSession's local-session write is.
       const resumedEndTime = await withStorageLock(async () => {

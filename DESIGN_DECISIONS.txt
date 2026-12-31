@@ -553,6 +553,7 @@ reintroduce duplicates and needs the same rule before merging.
 Cross-ref: carmen-desktop DESIGN_DECISIONS.txt [2026-11-28] "First attempt
 survives a relaunch" (same report, desktop side).
 
+
 2026-11-07  Quiet moments when a session starts: apps and sites already open are not violations
   Starting a session while blocked apps or sites were already open counted each as a violation and warned, even
   though Carmen was only then minimizing them. Chose a short grace (3 seconds) after a session starts, resumes, or a
@@ -587,3 +588,4 @@ survives a relaunch" (same report, desktop side).
   done: other AI browsers (ChatGPT Atlas, Perplexity Comet) are separate browsers with no Carmen extension, so there is
   nothing to exempt; Gemini in Chrome marks its tab with an icon, not a tab group, so it cannot be told apart from the
   person browsing. Not guessed at. Counterpart: carmen-desktop DESIGN_DECISIONS.txt, same date.
+

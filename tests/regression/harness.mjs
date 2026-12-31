@@ -35,6 +35,7 @@ export async function loadBackground(dir = "chrome", opts = {}) {
   globalThis.fetch = opts.fetch || (async () => { throw new Error("network disabled"); });
   const realSI = globalThis.setInterval;
   globalThis.setInterval = (...a) => { timers.push(a[0]); const id = realSI(...a); id.unref?.(); return id; };
+  globalThis.__carmenGraceMs ??= 0;   // the quiet moments after a session starts are tested in grace.check.mjs
   await import(pathToFileURL(path.join(tmp, "background.js")).href);
   const send = (message) => new Promise((resolve) => {
     let handled = false;

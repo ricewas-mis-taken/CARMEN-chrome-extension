@@ -41,6 +41,7 @@ export async function load({ dir = "chrome", fetchImpl, beforeImport } = {}) {
   globalThis.chrome.runtime.id = 'test-id';
   if (beforeImport) beforeImport(globalThis.chrome);
   const url = pathToFileURL(path.resolve(process.argv[2] || ".", dir, "background.js")).href + "?" + Math.random();
+  globalThis.__carmenGraceMs ??= 0;   // the quiet moments after a session starts are tested in grace.check.mjs
   await import(url);
   const msg = (m) => new Promise((res) => {
     let used = false;
