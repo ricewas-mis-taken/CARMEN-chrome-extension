@@ -241,7 +241,9 @@ async function getSession() {
     const isActive = !!data.isActive;
     const isPaused = !!data.isPaused;
     const startedAt = toMs(data.startTime);
-    const activeElapsedMs = isActive ? computeActiveElapsedMs(startedAt, data.violationLog) : 0;
+    const activeElapsedMs = isActive
+      ? computeActiveElapsedMs(startedAt, data.violationLog) + (data.carriedSeconds || 0) * 1000
+      : 0;
     const session = {
       isActive,
       isPaused,
