@@ -67,6 +67,8 @@ async function apiFetch(path, options) {
       const httpErr = new Error(`Desktop API ${path} responded with ${res.status}`);
       // Marks "reachable but rejected" (bad token, 409, ...) apart from a network failure.
       httpErr.httpStatus = res.status;
+      // The refusal's own words (the unblock wait, a guide's lock) are what the popup should say.
+      httpErr.body = await res.json().catch(() => null);
       throw httpErr;
     }
     // await, not a bare return: otherwise the finally below clears the abort timer
@@ -2344,7 +2346,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         sendResponse({ ok: true, domainWhitelist: data.domainWhitelist });
       } catch (err) {
         console.warn("CARMEN: could not add domain to whitelist.", err);
-        sendResponse({ ok: false, error: String(err) });
+        sendResponse({
+          ok: false,
+          error: String(err),
+          status: err.httpStatus,
+          waitSeconds: err.body?.waitSeconds,
+          refusal: err.body?.error,
+        });
       }
     })();
     return true;

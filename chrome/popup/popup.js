@@ -454,7 +454,34 @@ nuclearBtn.addEventListener("click", () => {
 
 let pendingAddSiteDomain = null;
 
+// Past the day's free unblocks the desktop makes each one wait; count it down, then ask again.
+let addSiteWaitTimer = null;
+
+function stopAddSiteWait() {
+  clearInterval(addSiteWaitTimer);
+  addSiteWaitTimer = null;
+  addSiteSubmitBtn.disabled = false;
+}
+
+function startAddSiteWait(domain, seconds) {
+  const until = Date.now() + seconds * 1000;
+  addSiteSubmitBtn.disabled = true;
+  const show = () => {
+    const left = Math.ceil((until - Date.now()) / 1000);
+    if (left <= 0) {
+      stopAddSiteWait();
+      addSiteSubmitBtn.click();
+      return;
+    }
+    const clock = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+    addSiteStatusEl.textContent = `Free unblocks used up today. Adding ${domain} in ${clock}. Keep this open.`;
+  };
+  show();
+  addSiteWaitTimer = setInterval(show, 1000);
+}
+
 function resetAddSiteForm() {
+  stopAddSiteWait();
   pendingAddSiteDomain = null;
   addSiteReasonRow.classList.add("hidden");
   addSiteBtn.disabled = false;
@@ -498,6 +525,12 @@ addSiteSubmitBtn.addEventListener("click", () => {
         resetAddSiteForm();
         chrome.storage.local.remove(PENDING_ALLOW_KEY);
         refreshStatus();
+      } else if (response?.waitSeconds) {
+        startAddSiteWait(domain, response.waitSeconds);
+      } else if (response?.status === 401) {
+        addSiteStatusEl.textContent = "Couldn't add site. Paste the API token again.";
+      } else if (response?.status) {
+        addSiteStatusEl.textContent = `Couldn't add site: ${response.refusal || "the desktop app refused it"}`;
       } else {
         addSiteStatusEl.textContent = "Couldn't add site — desktop app unreachable.";
       }
@@ -833,7 +866,7 @@ allowSuggestionDismissBtn.addEventListener("click", async () => {
 // While a session is active the review chip sits directly under the
 // pomodoro chip (compact, same expandable look); with no session running it
 // has no pomodoro to hang off of and stays at the top of the popup.
-function placeReviewProgressBanner(underPomodoro) {
+function placeReviewProgressBanner(underPomodoro, headsPaused) {
   if (underPomodoro) {
     if (reviewProgressBannerEl.previousElementSibling !== pomodoroInfoEl) {
       pomodoroInfoEl.insertAdjacentElement("afterend", reviewProgressBannerEl);
@@ -842,10 +875,18 @@ function placeReviewProgressBanner(underPomodoro) {
     document.querySelector("#app > .header").insertAdjacentElement("afterend", reviewProgressBannerEl);
   }
   reviewProgressBannerEl.classList.toggle("review-chip-compact", underPomodoro);
-  // Everything paused sits together: the waiting ones follow this chip wherever it goes.
+  // Everything paused sits together: the waiting ones follow this chip wherever it goes, and when the
+  // chip is paused too, the one "All paused" heading goes above it.
   if (reviewProgressBannerEl.nextElementSibling !== waitingSessionsEl) {
     reviewProgressBannerEl.insertAdjacentElement("afterend", waitingSessionsEl);
   }
+  const title = document.getElementById("waiting-title");
+  if (headsPaused) {
+    reviewProgressBannerEl.insertAdjacentElement("beforebegin", title);
+  } else {
+    waitingSessionsEl.insertAdjacentElement("afterbegin", title);
+  }
+  title.classList.toggle("hidden", waitingSessionsEl.classList.contains("hidden"));
 }
 
 // The chip's own elapsed time ticks locally between polls (same steady clock
@@ -863,7 +904,7 @@ function stopReviewChipTicker() {
 
 function renderReviewProgressBanner(session) {
   const review = session?.reviewInProgress;
-  placeReviewProgressBanner(!!session?.isActive);
+  placeReviewProgressBanner(!!session?.isActive, !!review?.isPaused && !reviewTakesOver(session));
   reviewProgressBannerEl.classList.toggle("hidden", !review || reviewTakesOver(session));
   if (!review) {
     stopReviewChipTicker();
