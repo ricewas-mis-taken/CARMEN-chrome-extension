@@ -31,6 +31,7 @@ function defaultSession() {
     startedAt: null,
     activeElapsedMs: 0,
     lockMode: "soft",
+    allowAiAgents: true,
     domainWhitelist: [],
     processWhitelist: [],
     lastAcceptableUrl: "",
@@ -222,6 +223,7 @@ async function getSession() {
       startedAt,
       activeElapsedMs,
       lockMode: local.lockMode,
+      allowAiAgents: true,
       domainWhitelist: local.domainWhitelist,
       processWhitelist: [],
       violationCount: local.violationCount,
@@ -266,6 +268,8 @@ async function getSession() {
       startedAt,
       activeElapsedMs,
       lockMode: data.lockMode || "soft",
+      // Options > Browser extension > "Let AI agents work in their own tabs"; an older desktop doesn't send it (on).
+      allowAiAgents: data.allowAiAgents !== false,
       domainWhitelist: data.domainWhitelist || [],
       processWhitelist: data.processWhitelist || [],
       violationCount: data.violationCount || 0,
@@ -1153,6 +1157,9 @@ async function sweepTabsForCloakOnce() {
     return;
   }
   const tabById = new Map(tabs.map((t) => [t.id, t]));
+  // The agents' own tabs (see isAgentTab) are never covered; one covered before it joined its group is lifted.
+  const agentTabIds = new Set();
+  await Promise.all(tabs.map(async (t) => { if (await isAgentTab(t, session.allowAiAgents !== false)) agentTabIds.add(t.id); }));
 
   // A cloaked tab whose domain has since become whitelisted (this same tab
   // navigated there, or the whitelist itself changed mid-session) goes back
@@ -1162,7 +1169,7 @@ async function sweepTabsForCloakOnce() {
   // exactly that second case, where nothing about the tab itself changed.
   for (const tabId of Array.from(cloakedTabIds)) {
     const tab = tabById.get(tabId);
-    if (tab && tab.url && isWhitelisted(tab.url, session.domainWhitelist)) {
+    if (tab && tab.url && (isWhitelisted(tab.url, session.domainWhitelist) || agentTabIds.has(tabId))) {
       await uncloakTab(tabId);
     }
   }
@@ -1191,6 +1198,7 @@ async function sweepTabsForCloakOnce() {
       !tab.active &&
       tab.url &&
       /^https?:\/\//i.test(tab.url) &&
+      !agentTabIds.has(tab.id) &&
       !isWhitelisted(tab.url, session.domainWhitelist)
   );
   await Promise.all(targets.map((tab) => withTimeout(cloakOrWakeTab(tab), CLOAK_TASK_TIMEOUT_MS)));
@@ -1265,6 +1273,85 @@ async function sweepTabsForCloak() {
   }
 }
 
+// Claude in Chrome (and the other AI agents that drive a browser) open and work in their own tabs, in a tab
+// group they make and name: "Claude (MCP)" for a connected agent, "Claude" for the side panel's, which is then
+// renamed after its task and given a state marker (an hourglass, a bell or a tick) in front. Those tabs are
+// the agent working, not the person browsing, so they are never a violation, never covered and never moved
+// off. Only a group whose name is exactly one of these (or carries a state marker) counts; any other group, and
+// every tab outside a group, is judged as before. The name is all this can go on, so someone could name a group
+// the same to get a site past the lock: that is the price of letting agents work, and why only these names count.
+const AGENT_GROUP_MARKER = /^(?:\u231B|\u{1F514}|\u2705)\uFE0F?\s*/u;
+const AGENT_GROUP_NAME = /^claude(?: \(mcp\))?$/i;
+const AGENT_GROUP_CACHE_MS = 2000;
+const agentGroupCache = new Map();
+
+function isAgentGroupTitle(title) {
+  const text = String(title || "").trim();
+  if (AGENT_GROUP_MARKER.test(text)) return true;
+  return AGENT_GROUP_NAME.test(text);
+}
+
+// A group seen under an agent's name stays the agent's for as long as it exists: once a task is done the agent
+// renames it to the plain task title (no marker), and that must not turn its tabs into violations. Kept in session
+// storage so a restarted background page still knows.
+const AGENT_GROUPS_KEY = "agentGroupIds";
+const agentGroupIds = new Set();
+const agentGroupsLoaded = (async () => {
+  try {
+    const stored = await browser.storage.session.get(AGENT_GROUPS_KEY);
+    for (const id of stored[AGENT_GROUPS_KEY] || []) agentGroupIds.add(id);
+  } catch (err) {}
+})();
+
+function rememberAgentGroup(groupId) {
+  if (agentGroupIds.has(groupId)) return;
+  agentGroupIds.add(groupId);
+  try {
+    browser.storage.session.set({ [AGENT_GROUPS_KEY]: [...agentGroupIds] });
+  } catch (err) {}
+}
+
+if (browser.tabGroups && browser.tabGroups.onUpdated) {
+  const noticeGroup = (group) => {
+    if (group && isAgentGroupTitle(group.title)) rememberAgentGroup(group.id);
+  };
+  browser.tabGroups.onUpdated.addListener(noticeGroup);
+  if (browser.tabGroups.onCreated) browser.tabGroups.onCreated.addListener(noticeGroup);
+  if (browser.tabGroups.onRemoved) {
+    browser.tabGroups.onRemoved.addListener((group) => {
+      if (agentGroupIds.delete(group.id)) {
+        try {
+          browser.storage.session.set({ [AGENT_GROUPS_KEY]: [...agentGroupIds] });
+        } catch (err) {}
+      }
+    });
+  }
+}
+
+// allow is the desktop's "Let AI agents work in their own tabs" option (Options > Browser extension).
+async function isAgentTab(tab, allow = true) {
+  if (!allow || !browser.tabGroups || !tab || typeof tab.groupId !== "number" || tab.groupId < 0) return false;
+  await agentGroupsLoaded;
+  if (agentGroupIds.has(tab.groupId)) return true;
+  const known = agentGroupCache.get(tab.groupId);
+  if (known && Date.now() - known.at < AGENT_GROUP_CACHE_MS) return known.agent;
+  let agent = false;
+  try {
+    agent = isAgentGroupTitle((await browser.tabGroups.get(tab.groupId)).title);
+  } catch (err) {}
+  if (agent) rememberAgentGroup(tab.groupId);
+  agentGroupCache.set(tab.groupId, { at: Date.now(), agent });
+  return agent;
+}
+
+async function isAgentTabId(tabId, allow = true) {
+  try {
+    return await isAgentTab(await browser.tabs.get(tabId), allow);
+  } catch (err) {
+    return false;
+  }
+}
+
 async function handleTabUrl(tabId, url) {
   if (!url || !/^https?:\/\//i.test(url)) return;
   if (lastHandledUrlByTab.get(tabId) === url) return;
@@ -1279,6 +1366,26 @@ async function handleTabUrl(tabId, url) {
 
   const session = await getSession();
   if (!session.isActive || session.isPaused || session.isBreak) return;
+
+  // An agent's own tab: left alone, and any cover or open violation it had from before it joined the group is lifted.
+  if (await isAgentTabId(tabId, session.allowAiAgents !== false)) {
+    overlayDomainByTab.delete(tabId);
+    uncloakTab(tabId);
+    await openViolationsHydrated;
+    if (openViolationTabs.delete(tabId)) {
+      persistOpenViolationTabs();
+      if (session.source !== "browser-only") {
+        try {
+          await apiFetch("/violation/resolved", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ type: "domain" }),
+          });
+        } catch (err) {}
+      }
+    }
+    return;
+  }
 
   const whitelisted = isWhitelisted(url, session.domainWhitelist);
 

@@ -552,3 +552,38 @@ break/focus and session-end notifications the desktop also toasts; it would
 reintroduce duplicates and needs the same rule before merging.
 Cross-ref: carmen-desktop DESIGN_DECISIONS.txt [2026-11-28] "First attempt
 survives a relaunch" (same report, desktop side).
+
+2026-11-07  Quiet moments when a session starts: apps and sites already open are not violations
+  Starting a session while blocked apps or sites were already open counted each as a violation and warned, even
+  though Carmen was only then minimizing them. Chose a short grace (3 seconds) after a session starts, resumes, or a
+  pomodoro goes back to focus: a hard lock still moves you off the site, but nothing is counted or shown; when it
+  ends the tabs are checked again, so one still open is judged normally. Chose a grace over "ignore anything open
+  before the session started" because a site opened five seconds in must still count, and an app left open for
+  hours must too once it is no longer being tidied away.
+  The desktop does the same for apps (session_manager.begin_enforcement_grace, enforcer gates). Tests shorten it
+  with globalThis.__carmenGraceMs (the regression harnesses set 0; grace.check.mjs sets 400).
+  Cross-reference: carmen-desktop DESIGN_DECISIONS.txt [2026-11-07] "Quiet moments when a session starts".
+
+2026-11-17  AI agents working in the browser are not the person browsing
+  Claude in Chrome opens and drives its own tabs. Under a session every one of them was an off-task page: a hard lock
+  covered it, moved focus off it and reported a violation (checked by running the new regression check against the old
+  code), so an agent could not finish anything while Carmen was on. Chose to recognise the agent's tab GROUP rather
+  than whitelist claude.ai or the sites it visits: a group named exactly "Claude (MCP)" or "Claude", or carrying the
+  hourglass / bell / tick marker the extension puts on a group while it works (the group is renamed after its task, so
+  the name alone is not enough). Whitelisting claude.ai would have opened the chat to the person for the whole session,
+  which is the opposite of the point. Known limit: a group name is all the browser exposes, so a person could name a group
+  the same to get a site past the lock. Left that way on purpose, and kept the match strict (a group called "Claude
+  notes" is not an agent's) so it is not an accident. The same rule is in chrome/ and firefox/ (feature-detected: with no
+  tabGroups API nothing is exempt). Not changed: time an agent spends on a site still counts in Screen Time. No
+  carmen-desktop change: the desktop only acts on listed apps and chosen browser profiles, never on tabs.
+
+2026-11-17  AI-agent tabs: an on/off option, and a group stays the agent's once seen
+  Two follow-ups to the entry above. (1) The exemption is now a desktop option, Options > Browser extension > "Let AI
+  agents (Claude in Chrome) work in their own tabs", on by default; the extension reads allowAiAgents from /status
+  (an older desktop sends nothing, which counts as on). Chose a setting over always-on because it is the one hole in
+  the lock. (2) Reading Claude's own extension showed the agent renames its group to the plain task title once a task
+  is done (the hourglass/bell/tick marker is removed), so a name match alone would start enforcing a finished agent's
+  tabs. A group seen under an agent's name is now remembered (session storage) until it is closed. Considered and not
+  done: other AI browsers (ChatGPT Atlas, Perplexity Comet) are separate browsers with no Carmen extension, so there is
+  nothing to exempt; Gemini in Chrome marks its tab with an icon, not a tab group, so it cannot be told apart from the
+  person browsing. Not guessed at. Counterpart: carmen-desktop DESIGN_DECISIONS.txt, same date.
