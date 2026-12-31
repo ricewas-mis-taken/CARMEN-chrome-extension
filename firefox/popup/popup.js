@@ -839,6 +839,10 @@ function placeReviewProgressBanner(underPomodoro) {
     document.querySelector("#app > .header").insertAdjacentElement("afterend", reviewProgressBannerEl);
   }
   reviewProgressBannerEl.classList.toggle("review-chip-compact", underPomodoro);
+  // Everything paused sits together: the waiting ones follow this chip wherever it goes.
+  if (reviewProgressBannerEl.nextElementSibling !== waitingSessionsEl) {
+    reviewProgressBannerEl.insertAdjacentElement("afterend", waitingSessionsEl);
+  }
 }
 
 // The chip's own elapsed time ticks locally between polls (same steady clock

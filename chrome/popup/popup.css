@@ -795,23 +795,20 @@ textarea#whitelist {
 /* --- paused sessions waiting their turn ------------------------------------ */
 
 .waiting-sessions {
-  margin: 0 0 14px;
-  padding: 9px 12px;
-  border: 1px dashed var(--line-strong);
-  border-radius: var(--radius-m);
-  background: transparent;
+  margin: -4px 0 14px;
 }
 
 .waiting-title {
-  margin-bottom: 4px;
-  font-size: 12px;
+  margin-bottom: 6px;
+  font-size: 14px;
   font-weight: 650;
   color: var(--ink-3);
 }
 
+/* Each waiting session is a chip like the one above it. */
 .waiting-list {
   list-style: none;
-  max-height: 96px;
+  max-height: 132px;
   margin: 0;
   padding: 0;
   overflow-y: auto;
@@ -819,10 +816,23 @@ textarea#whitelist {
 
 .waiting-list li {
   display: flex;
-  justify-content: space-between;
+  align-items: center;
   gap: 10px;
-  padding: 3px 0;
-  font-size: 12.5px;
+  margin-bottom: 6px;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--surface);
+  font-size: 14px;
+}
+
+.waiting-list li::before {
+  content: "";
+  flex-shrink: 0;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--amber);
 }
 
 .waiting-name {
@@ -835,6 +845,7 @@ textarea#whitelist {
 
 .waiting-detail {
   flex-shrink: 0;
+  margin-left: auto;
   color: var(--ink-3);
   font-variant-numeric: tabular-nums;
 }
